@@ -16,6 +16,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import quote,urlsplit,unquote
+from urllib.request import Request, urlopen
 from contextlib import ExitStack
 
 from analysis import ServiceError, now_local
@@ -26,13 +27,14 @@ from vault import Vault
 from outgoing import Outbox
 from background import PushMonitor, MailWrites
 from tray import Tray
+from app_window import AppWindow
 
 STATIC=Path(__file__).parent/"ui"
 def open_window(url):
     edge=Path(os.environ.get("ProgramFiles(x86)","C:/Program Files (x86)"))/"Microsoft/Edge/Application/msedge.exe"
     if edge.is_file():
         try:
-            subprocess.Popen([str(edge),"--app="+url,"--new-window"],close_fds=True)
+            subprocess.Popen([str(edge),"--app="+url],close_fds=True)
             return
         except OSError:
             pass
@@ -51,6 +53,7 @@ class App:
         self.monitor=PushMonitor(self.store,self.vault,self.incoming.set)
         self.submit_lock=threading.Lock()
         self.tray=None
+        self.window=None
         self.token=secrets.token_urlsafe(36)
         self.tick=time.monotonic()
         self.pulse_event=threading.Event()
@@ -134,6 +137,8 @@ class App:
             self.incoming.wait(min(3 if analyze_later else 600,max(0,self.next_sync-time.monotonic())))
 
     def shutdown(self):
+        if self.window:
+            self.window.stop()
         self.worker.stopping=True
         self.monitor.stop()
         self.writes.stopped=True
@@ -226,11 +231,12 @@ class Handler(BaseHTTPRequestHandler):
         a=self.app
         s=a.store
         if path=="/api/pulse":
-            a.pulse_event.wait(18)
-            self.reply(200,{"quitting":a.pulse_event.is_set()})
+            self.reply(200,a.window.pulse(d["window"],d.get("desktop",0)))
             return
         elif path=="/api/window-closed":
-            pass
+            a.window.closed(d["window"],d.get("desktop",0))
+        elif path=="/api/activate":
+            a.window.activate()
         elif path=="/api/state":
             self.reply(200,a.snapshot())
             return
@@ -333,9 +339,12 @@ def run():
                 try:
                     url=json.loads(session.read_text())["url"]
                     if not args.headless:
-                        open_window(url)
+                        base,token=url.split("#",1)
+                        request=Request(base+"api/activate",data=b"{}",headers={"X-UniMail":token})
+                        with urlopen(request,timeout=2):
+                            pass
                     return
-                except (FileNotFoundError,ValueError,KeyError):
+                except (OSError,ValueError,KeyError):
                     time.sleep(.15)
             return
         app=App(args.data_dir)
@@ -343,14 +352,13 @@ def run():
         server.app=app
         app.server=server
         url="http://127.0.0.1:"+str(server.server_address[1])+"/#"+app.token
+        app.window=AppWindow(url,open_window)
         tmp=session.with_suffix(".tmp")
         tmp.write_text(json.dumps({"url":url}),encoding="ascii")
         tmp.replace(session)
         try:
             if not args.headless:
-                def activate(query):
-                    open_window(url.replace("/#","/"+query+"#"))
-                app.tray=Tray(activate,app.incoming.set,app.shutdown)
+                app.tray=Tray(app.window.activate,app.incoming.set,app.shutdown)
                 app.tray.start()
                 app.tray.language(app.store.prefs().get("language","zh"))
                 app.worker.on_new=app.notify
@@ -358,9 +366,10 @@ def run():
             app.monitor.start()
             threading.Thread(target=app.schedule,daemon=True).start()
             if not args.headless:
-                open_window(url)
+                app.window.activate()
             server.serve_forever(poll_interval=.25)
         finally:
+            app.window.stop()
             app.pulse_event.set()
             if app.tray:
                 app.tray.stop()

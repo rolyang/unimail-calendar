@@ -21,9 +21,9 @@ class Tray:
         for line in self.proc.stdout:
             command,*args=line.strip().split()
             if command=="open":
-                self.open_app("")
+                self.open_app()
             elif command=="mail" and args and args[0].isdigit():
-                self.open_app("?mail="+args[0])
+                self.open_app(int(args[0]))
             elif command=="sync":
                 self.sync()
             elif command=="quit":

@@ -3,6 +3,8 @@ const $=s=>document.querySelector(s);
 const main=$("#main"), rail=$("#rail"), panel=$("#panel"), content=$("#panelcontent");
 const token=location.hash.slice(1)||sessionStorage.getItem("session")||"";
 const windowId=crypto.randomUUID();
+const desktop=Number(new URLSearchParams(location.search).get("desktop"));
+if(token)document.title="UniMail Calendar ["+location.port+"]";
 if(token){sessionStorage.setItem("session",token);history.replaceState(null,"",location.pathname+location.search);}
 let data={mail:[],events:[],history:[],settings:{},worker:{}};
 let lang="zh", view="calendar", mode="week", filter="notices", search="", dialog=null, toastTimer, closed=false;
@@ -158,21 +160,42 @@ const dismissPanel=guard(async()=>{
 panel.addEventListener("cancel",e=>{e.preventDefault();dismissPanel();});
 panel.addEventListener("click",e=>{if(e.target===panel)dismissPanel();});
 panel.addEventListener("close",()=>{if(!panel.open){dialog=null;editor=null;}});
+async function openNotification(target){
+ if(dialog?.kind==="out"){
+   if(editor.uploads||editor.sending)throw Error("busy");
+   await flushDraft();
+ }
+ if(panel.open)closePanel();
+ view="notice";filter="all";
+ await refresh(true);
+ if(Number(target)>0)await viewMail(Number(target));
+}
+async function pulse(){
+ while(!closed){
+   let status;
+   try{status=await api("pulse",{window:windowId,desktop});}catch{break;}
+   if(closed)break;
+   if(status.quitting){closed=true;$("#shell").textContent=t("quitDone");window.close();break;}
+   if(status.activate){
+     window.focus();
+     if(status.mail!=null)await guard(openNotification)(status.mail);
+   }
+ }
+}
 async function boot(){
  if(!token){main.textContent=t("reenter");return;}
  await refresh(true);
  const target=new URLSearchParams(location.search).get("mail");
  if(target!==null){
-   view="notice";filter="all";render();
-   if(Number(target)>0)await viewMail(Number(target));
+   await openNotification(target);
    history.replaceState(null,"",location.pathname);
  }
- async function pulse(){while(!closed){try{const status=await api("pulse",{window:windowId});if(status.quitting){closed=true;$("#shell").textContent=t("quitDone");window.close();break;}}catch{break;}}}pulse();
+ pulse();
  const poll=async()=>{if(closed)return;try{await refresh();}catch{if(!closed)toast(t("offlineSession"));return;}setTimeout(poll,data.worker.busy?900:3500);};setTimeout(poll,1200);
 }
 guard(boot)();
 window.addEventListener("pagehide",()=>{
  if(closed||!token)return;
  closed=true;
- fetch("/api/window-closed",{method:"POST",keepalive:true,headers:{"X-UniMail":token,"Content-Type":"application/json"},body:JSON.stringify({window:windowId})}).catch(()=>{});
+ fetch("/api/window-closed",{method:"POST",keepalive:true,headers:{"X-UniMail":token,"Content-Type":"application/json"},body:JSON.stringify({window:windowId,desktop})}).catch(()=>{});
 });
