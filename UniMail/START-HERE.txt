@@ -1,0 +1,12 @@
+UniMail Calendar for Windows x64
+
+Extract the entire ZIP into a local folder and open UniMail.exe.
+Keep the app and runtime folders beside the executable.
+
+Open Settings (设置 on first launch) to choose English, German or Chinese.
+Enter your University of Stuttgart email address and mailbox password to connect.
+An OpenAI API key is optional and enables language analysis of ambiguous messages.
+
+Closing the window keeps the app running in the system tray. Right-click the tray
+icon to quit. To move your mail and calendar to another PC, export a backup in
+Settings and restore it on the new PC. Enter your credentials on the new PC.
