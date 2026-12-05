@@ -4,7 +4,6 @@ const main=$("#main"), rail=$("#rail"), panel=$("#panel"), content=$("#panelcont
 const token=location.hash.slice(1)||sessionStorage.getItem("session")||"";
 const windowId=crypto.randomUUID();
 const desktop=Number(new URLSearchParams(location.search).get("desktop"));
-if(token)document.title="UniMail Calendar ["+location.port+"]";
 if(token){sessionStorage.setItem("session",token);history.replaceState(null,"",location.pathname+location.search);}
 let data={mail:[],events:[],history:[],settings:{},worker:{}};
 let lang="zh", view="calendar", mode="week", filter="notices", search="", dialog=null, toastTimer, closed=false;
@@ -173,7 +172,7 @@ async function openNotification(target){
 async function pulse(){
  while(!closed){
    let status;
-   try{status=await api("pulse",{window:windowId,desktop});}catch{break;}
+   try{status=await api("pulse",{window:windowId,desktop,focused:document.hasFocus()});}catch{break;}
    if(closed)break;
    if(status.quitting){closed=true;$("#shell").textContent=t("quitDone");window.close();break;}
    if(status.activate){

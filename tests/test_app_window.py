@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "UniMail/app"))
 from app_window import AppWindow
@@ -45,6 +46,27 @@ class TrayWindowTests(unittest.TestCase):
         self.assertEqual(self.window.pulse("page", 1)["mail"], 42)
         self.tray("mail 0")
         self.assertEqual(self.window.pulse("page", 1)["mail"], 0)
+        self.launch.assert_called_once()
+
+    def test_native_lookup_uses_the_launched_session_path(self):
+        other = AppWindow(self.window.url, Mock())
+        self.tray("open")
+        target = urlsplit(self.launch.call_args.args[0])
+        self.assertEqual(target.path, self.window.desktop_path)
+        self.assertNotEqual(target.path, other.desktop_path)
+        self.assertEqual(target.fragment, "test")
+        self.tray("open")
+        self.find.assert_called_with(target.path)
+        self.launch.assert_called_once()
+
+    def test_default_browser_remembers_the_focused_calendar_tab(self):
+        self.launch.return_value = "tab"
+        self.tray("open")
+        self.native.GetForegroundWindow.return_value = 456
+        with patch("app_window.is_calendar_tab", side_effect=lambda hwnd: hwnd == 456):
+            self.window.pulse("page", 1, focused=True)
+            self.tray("open")
+        self.native.SetForegroundWindow.assert_called_once_with(456)
         self.launch.assert_called_once()
 
     def test_retry_after_startup_failure_or_destroyed_native_window(self):

@@ -1,41 +1,18 @@
 """Coordinate tray and launcher requests for one desktop UI per running host."""
-import ctypes
+import secrets
 import threading
 import time
-from ctypes import wintypes
-from urllib.parse import urlsplit
 
-
-user32 = ctypes.WinDLL("user32")
-WindowCallback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
-user32.EnumWindows.argtypes = [WindowCallback, wintypes.LPARAM]
-user32.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
-user32.IsWindow.argtypes = user32.IsIconic.argtypes = [wintypes.HWND]
-user32.SetForegroundWindow.argtypes = [wintypes.HWND]
-user32.ShowWindowAsync.argtypes = [wintypes.HWND, ctypes.c_int]
-
-
-def find_window(title):
-    found = None
-    caption = ctypes.create_unicode_buffer(512)
-
-    @WindowCallback
-    def visit(hwnd, _):
-        nonlocal found
-        if user32.GetWindowTextW(hwnd, caption, len(caption)) and caption.value.startswith(title):
-            found = hwnd
-            return False
-        return True
-
-    user32.EnumWindows(visit, 0)
-    return found
+from window_identity import find_window, is_calendar_tab, user32
 
 
 class AppWindow:
     def __init__(self, url, launch):
         self.url = url
         self.launch = launch
-        self.title = f"UniMail Calendar [{urlsplit(url).port}]"
+        # A short, non-secret path keeps the session distinct in Edge's native app ID.
+        self.desktop_path = "/u" + secrets.token_hex(4)
+        self.browser_tab = False
         self.condition = threading.Condition()
         self.hwnd = None
         self.client = None
@@ -49,7 +26,10 @@ class AppWindow:
         with self.condition:
             if self.stopping:
                 return
-            hwnd = find_window(self.title)
+            if self.browser_tab:
+                hwnd = self.hwnd if is_calendar_tab(self.hwnd) else None
+            else:
+                hwnd = find_window(self.desktop_path)
             if hwnd:
                 self.hwnd = hwnd
                 if user32.IsIconic(hwnd):
@@ -61,7 +41,8 @@ class AppWindow:
                 if destroyed or time.monotonic() >= self.expires:
                     self.generation += 1
                     base, fragment = self.url.split("#", 1)
-                    self.launch(f"{base}?desktop={self.generation}#{fragment}")
+                    target = f"{base.rstrip('/')}{self.desktop_path}?desktop={self.generation}#{fragment}"
+                    self.browser_tab = self.launch(target) == "tab"
                     self.hwnd = self.client = None
                     # Cover rapid clicks during startup, but allow a failed launch to be retried.
                     self.expires = time.monotonic() + 30
@@ -70,7 +51,7 @@ class AppWindow:
             self.requested = True
             self.condition.notify_all()
 
-    def pulse(self, client, generation):
+    def pulse(self, client, generation, focused=False):
         with self.condition:
             if generation != self.generation:
                 # Manually opened pages still receive shutdown, but don't claim a newer launch.
@@ -78,7 +59,12 @@ class AppWindow:
                 return {"quitting": self.stopping}
             if client != self.client:
                 self.client = client
-                self.hwnd = find_window(self.title)
+                if not self.browser_tab:
+                    self.hwnd = find_window(self.desktop_path)
+            if self.browser_tab and focused:
+                hwnd = user32.GetForegroundWindow()
+                if is_calendar_tab(hwnd):
+                    self.hwnd = hwnd
             self.expires = time.monotonic() + 45
             self.condition.wait_for(lambda: self.requested or self.stopping or self.client != client, 18)
             result = {"quitting": self.stopping}

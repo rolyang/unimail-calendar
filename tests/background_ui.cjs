@@ -10,6 +10,7 @@ const path=require('path');
         const page=await browser.newPage();
         await page.goto(url);
         await page.locator('h1').waitFor();
+        require('node:assert/strict').equal(await page.title(), 'UniMail Calendar');
         const cdp=await browser.newBrowserCDPSession();
         const {processInfo}=await cdp.send('SystemInfo.getProcessInfo');
         fs.writeFileSync(path.join(dir,'browser-pids.json'),JSON.stringify(processInfo.map(p=>p.id)));

@@ -31,14 +31,16 @@ from app_window import AppWindow
 
 STATIC=Path(__file__).parent/"ui"
 def open_window(url):
+    """Launch the desktop app window, or a tab in the default browser."""
     edge=Path(os.environ.get("ProgramFiles(x86)","C:/Program Files (x86)"))/"Microsoft/Edge/Application/msedge.exe"
     if edge.is_file():
         try:
             subprocess.Popen([str(edge),"--app="+url],close_fds=True)
-            return
+            return "app"
         except OSError:
             pass
     webbrowser.open(url)
+    return "tab"
 
 class App:
     def __init__(self,home):
@@ -182,6 +184,8 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(403)
             return
         path=urlsplit(self.path).path
+        if path==self.app.window.desktop_path:
+            path="/"
         if path not in ("/","/app.js","/styles.css","/locale.js","/calendar.js","/mailbox.js","/compose.js","/settings.js","/details.js","/icon.svg"):
             self.reply(404)
             return
@@ -231,7 +235,7 @@ class Handler(BaseHTTPRequestHandler):
         a=self.app
         s=a.store
         if path=="/api/pulse":
-            self.reply(200,a.window.pulse(d["window"],d.get("desktop",0)))
+            self.reply(200,a.window.pulse(d["window"],d.get("desktop",0),d.get("focused",False)))
             return
         elif path=="/api/window-closed":
             a.window.closed(d["window"],d.get("desktop",0))
